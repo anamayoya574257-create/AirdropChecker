@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>BaseAirdrop · Eligibility Checker</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.1/ethers.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #03050a;
+      --s1:      #060c16;
+      --s2:      #091220;
+      --s3:      #0d1a2e;
+      --border:  #112040;
+      --border2: #1a3060;
+      --blue:    #0052ff;
+      --blue2:   #1a6bff;
+      --blue3:   #3d85ff;
+      --cyan:    #00d4ff;
+      --green:   #00ff88;
+      --yellow:  #ffcc00;
+      --orange:  #ff8c00;
+      --red:     #ff3355;
+      --text:    #c8deff;
+      --muted:   #2a4070;
+      --glow-b:  rgba(0,82,255,.2);
+      --glow-c:  rgba(0,212,255,.15);
+      --glow-g:  rgba(0,255,136,.15);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: 'Rajdhani', sans-serif;
+      min-height: 100vh; overflow-x: hidden;
+    }
+
+    /* ── Animated grid background ── */
+    .bg-grid {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(0,82,255,.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,82,255,.04) 1px, transparent 1px);
+      background-size: 50px 50px;
+      animation: gridMove 20s linear infinite;
+    }
+    @keyframes gridMove { from{background-position:0 0} to{background-position:50px 50px} }
+
+    /* ── Blue orbs ── */
+    .orb {
+      position: fixed; border-radius: 50%; pointer-events: none; z-index: 0;
+      filter: blur(100px); opacity: .08;
+      animation: orbPulse 6s ease-in-out infinite;
+    }
+    .orb1 { width: 600px; height: 600px; background: var(--blue); top: -200px; left: -200px; }
+    .orb2 { width: 500px; height: 500px; background: var(--cyan); bottom: -150px; right: -150px; animation-delay: -3s; }
+
+    /* ── Scan line effect ── */
+    body::after {
+      content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,82,255,.01) 2px, rgba(0,82,255,.01) 4px);
+    }
+
+    .wrap { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 48px 18px 100px; }
+
+    /* ── Header ── */
+    header { text-align: center; margin-bottom: 36px; animation: fadeDown .7s cubic-bezier(.22,1,.36,1) both; }
+
+    .logo-row { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 14px; }
+
+    .base-logo {
+      width: 60px; height: 60px; border-radius: 50%;
+      background: var(--blue); display: flex; align-items: center; justify-content: center;
+      font-size: 1.6rem; font-weight: 900; color: #fff;
+      font-family: 'Orbitron', sans-serif;
+      box-shadow: 0 0 30px var(--glow-b), 0 0 60px rgba(0,82,255,.1);
+      animation: logoPulse 3s ease-in-out infinite;
+    }
+
+    h1 {
+      font-family: 'Orbitron', sans-serif; font-weight: 800;
+      font-size: clamp(1.6rem, 6vw, 2.8rem);
+      letter-spacing: 2px; line-height: 1;
+    }
+    h1 .blue { color: var(--blue3); }
+    h1 .cyan { color: var(--cyan); }
+
+    .tagline { margin-top: 8px; font-size: .75rem; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+
+    /* Token supply badge */
+    .supply-row { display: flex; justify-content: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .supply-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(0,82,255,.08); border: 1px solid rgba(0,82,255,.25);
+      border-radius: 4px; padding: 5px 14px;
+      font-family: 'Orbitron', sans-serif; font-size: .58rem; color: var(--blue3); letter-spacing: .08em;
+    }
+    .supply-pill.green { background: rgba(0,255,136,.06); border-color: rgba(0,255,136,.2); color: var(--green); }
+    .supply-pill::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; animation: blink 2s ease-in-out infinite; }
+
+    /* ── Wallet bar ── */
+    .wallet-bar { display: flex; align-items: center; gap: 12px; background: var(--s2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; animation: fadeUp .5s .1s cubic-bezier(.22,1,.36,1) both; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border2); flex-shrink: 0; transition: all .4s; }
+    .status-dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); animation: blink 2s ease-in-out infinite; }
+    .wallet-info { flex: 1; min-width: 0; }
+    .wallet-label { font-size: .6rem; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; margin-bottom: 2px; font-family: 'Orbitron', sans-serif; }
+    .wallet-addr { font-size: .72rem; color: var(--muted); font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+    .wallet-addr.connected { color: var(--cyan); }
+    #connectBtn { flex-shrink: 0; background: var(--blue); color: #fff; border: none; border-radius: 7px; padding: 8px 16px; font-family: 'Orbitron', sans-serif; font-size: .65rem; font-weight: 700; cursor: pointer; transition: all .2s; white-space: nowrap; box-shadow: 0 4px 16px var(--glow-b); letter-spacing: .04em; }
+    #connectBtn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px var(--glow-b); }
+    #connectBtn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+    /* ── Sign Panel ── */
+    .sign-panel { display: none; background: var(--s2); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+    .sign-panel.visible { display: block; animation: fadeUp .4s cubic-bezier(.22,1,.36,1) both; }
+    .sign-title { font-size: .6rem; color: var(--muted); text-transform: uppercase; letter-spacing: .14em; margin-bottom: 10px; font-family: 'Orbitron', sans-serif; }
+    #signBtn { width: 100%; background: transparent; border: 1px solid var(--blue); border-radius: 7px; color: var(--blue3); font-family: 'Orbitron', sans-serif; font-size: .68rem; font-weight: 700; padding: 10px; cursor: pointer; transition: all .2s; margin-bottom: 12px; letter-spacing: .06em; }
+    #signBtn:hover { background: var(--blue); color: #fff; }
+    .sig-box { display: none; background: var(--s3); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+    .sig-box.visible { display: block; animation: popIn .4s cubic-bezier(.34,1.56,.64,1) both; }
+    .sig-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .sig-row:last-child { margin-bottom: 0; }
+    .sig-key { font-size: .55rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; white-space: nowrap; padding-top: 2px; min-width: 50px; font-family: 'Orbitron', sans-serif; }
+    .sig-val { font-size: .63rem; color: var(--blue3); word-break: break-all; line-height: 1.6; flex: 1; font-family: monospace; }
+    .sig-val.hash { color: var(--cyan); }
+    .copy-btn { flex-shrink: 0; background: var(--s2); border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font-family: 'Rajdhani', sans-serif; font-size: .6rem; font-weight: 600; padding: 3px 7px; cursor: pointer; transition: all .15s; }
+    .copy-btn:hover { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .basescan-verify-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; width: 100%; justify-content: center; background: rgba(0,82,255,.05); border: 1px solid rgba(0,82,255,.15); border-radius: 6px; padding: 8px; font-size: .65rem; color: var(--blue3); text-decoration: none; transition: all .2s; font-family: 'Orbitron', sans-serif; letter-spacing: .04em; }
+    .basescan-verify-link:hover { background: rgba(0,82,255,.1); }
+
+    /* ── Cards ── */
+    .card { background: var(--s2); border: 1px solid var(--border); border-radius: 14px; padding: 26px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.6); margin-bottom: 14px; position: relative; overflow: hidden; }
+    .card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--blue), var(--cyan), transparent); opacity: .6; }
+    .card-anim { animation: fadeUp .55s .2s cubic-bezier(.22,1,.36,1) both; }
+
+    .card-title { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: .8rem; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; color: var(--blue3); letter-spacing: .1em; text-transform: uppercase; }
+    .ct-icon { width: 30px; height: 30px; background: rgba(0,82,255,.1); border: 1px solid rgba(0,82,255,.25); border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: .85rem; }
+
+    /* ── Input ── */
+    .addr-input-wrap { position: relative; margin-bottom: 10px; }
+    #addrInput {
+      width: 100%; background: var(--s3); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text);
+      font-family: monospace; font-size: .88rem;
+      padding: 14px 130px 14px 16px; outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    #addrInput:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--glow-b); }
+    #addrInput::placeholder { color: var(--muted); font-size: .78rem; }
+
+    .use-connected-btn {
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      background: rgba(0,82,255,.15); border: 1px solid rgba(0,82,255,.3);
+      border-radius: 6px; color: var(--blue3); font-family: 'Rajdhani', sans-serif;
+      font-size: .68rem; font-weight: 700; padding: 5px 10px; cursor: pointer;
+      transition: all .15s; white-space: nowrap; letter-spacing: .04em;
+    }
+    .use-connected-btn:hover { background: var(--blue); color: #fff; }
+
+    /* ── Check button ── */
+    #checkBtn {
+      width: 100%; background: linear-gradient(135deg, var(--blue) 0%, #0040cc 100%);
+      color: #fff; border: none; border-radius: 10px; padding: 16px;
+      font-family: 'Orbitron', sans-serif; font-size: .82rem; font-weight: 700;
+      letter-spacing: .1em; text-transform: uppercase;
+      cursor: pointer; transition: all .2s; box-shadow: 0 6px 24px var(--glow-b);
+    }
+    #checkBtn:hover { transform: translateY(-2px); box-shadow: 0 12px 36px var(--glow-b); }
+    #checkBtn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+    /* ── Loading ── */
+    .loading-panel { display: none; text-align: center; padding: 20px; }
+    .loading-panel.visible { display: block; animation: fadeUp .3s both; }
+    .scan-bar { width: 100%; height: 3px; background: var(--border); border-radius: 99px; overflow: hidden; margin: 12px 0; }
+    .scan-bar-fill { height: 100%; background: linear-gradient(90deg, var(--blue), var(--cyan)); border-radius: 99px; animation: scanAnim 1.4s ease-in-out infinite; }
+    .scan-text { font-family: 'Orbitron', sans-serif; font-size: .65rem; color: var(--blue3); letter-spacing: .12em; }
+    .scan-steps { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+    .scan-step { font-size: .7rem; color: var(--muted); font-family: monospace; transition: color .3s; }
+    .scan-step.done { color: var(--green); }
+    .scan-step.active { color: var(--cyan); }
+
+    /* ── Results ── */
+    #resultCard { display: none; animation: popIn .5s cubic-bezier(.34,1.56,.64,1) both; }
+
+    /* Verdict banner */
+    .verdict-banner {
+      border-radius: 12px; padding: 22px 20px; margin-bottom: 18px;
+      display: flex; align-items: center; gap: 18px;
+      position: relative; overflow: hidden;
+    }
+    .verdict-banner.eligible   { background: rgba(0,255,136,.06); border: 1.5px solid rgba(0,255,136,.3); }
+    .verdict-banner.reduced    { background: rgba(255,140,0,.06);  border: 1.5px solid rgba(255,140,0,.3); }
+    .verdict-banner.ineligible { background: rgba(255,51,85,.06);  border: 1.5px solid rgba(255,51,85,.3); }
+
+    .verdict-icon { font-size: 2.8rem; flex-shrink: 0; }
+    .verdict-info { flex: 1; }
+    .verdict-title { font-family: 'Orbitron', sans-serif; font-size: .9rem; font-weight: 700; letter-spacing: .1em; margin-bottom: 5px; }
+    .verdict-eligible   .verdict-title { color: var(--green); }
+    .verdict-reduced    .verdict-title { color: var(--orange); }
+    .verdict-ineligible .verdict-title { color: var(--red); }
+    .verdict-sub { font-size: .78rem; color: var(--muted); line-height: 1.6; }
+
+    /* Token allocation box */
+    .alloc-box {
+      background: var(--s3); border: 1px solid var(--border2);
+      border-radius: 10px; padding: 18px 20px; margin-bottom: 18px;
+      text-align: center; position: relative; overflow: hidden;
+    }
+    .alloc-box::before {
+      content: 'BASE'; position: absolute; right: -10px; bottom: -20px;
+      font-family: 'Orbitron', sans-serif; font-size: 6rem; opacity: .04;
+      color: var(--blue); font-weight: 900; pointer-events: none;
+    }
+    .alloc-label { font-family: 'Orbitron', sans-serif; font-size: .6rem; color: var(--muted); letter-spacing: .18em; text-transform: uppercase; margin-bottom: 8px; }
+    .alloc-amount { font-family: 'Orbitron', sans-serif; font-size: clamp(2rem, 8vw, 3.5rem); font-weight: 800; color: var(--green); line-height: 1; text-shadow: 0 0 40px var(--glow-g); }
+    .alloc-unit { font-size: .75rem; color: var(--muted); margin-top: 4px; letter-spacing: .12em; }
+    .tier-badge {
+      display: inline-block; margin-top: 10px;
+      background: rgba(0,82,255,.1); border: 1px solid rgba(0,82,255,.3);
+      border-radius: 4px; padding: 4px 14px;
+      font-family: 'Orbitron', sans-serif; font-size: .62rem; color: var(--blue3); letter-spacing: .08em;
+    }
+
+    /* Score section */
+    .score-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .score-circle {
+      width: 72px; height: 72px; border-radius: 50%; flex-shrink: 0;
+      background: var(--s3); border: 2px solid var(--blue);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 0 20px var(--glow-b);
+    }
+    .score-num { font-family: 'Orbitron', sans-serif; font-size: 1.4rem; font-weight: 800; color: var(--blue3); line-height: 1; }
+    .score-max { font-size: .55rem; color: var(--muted); font-family: 'Orbitron', sans-serif; }
+    .score-bar-wrap { flex: 1; }
+    .score-bar-label { font-size: .65rem; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; font-family: 'Orbitron', sans-serif; margin-bottom: 6px; }
+    .score-bar-track { height: 10px; background: var(--s3); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+    .score-bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transition: width .8s cubic-bezier(.34,1.56,.64,1); box-shadow: 0 0 10px var(--glow-c); }
+    .score-tiers-label { display: flex; justify-content: space-between; margin-top: 5px; font-size: .58rem; color: var(--muted); font-family: 'Orbitron', sans-serif; }
+
+    /* ── Criteria Grid ── */
+    .criteria-title { font-family: 'Orbitron', sans-serif; font-size: .68rem; color: var(--blue3); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+
+    .criteria-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+
+    .crit-item {
+      background: var(--s3); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px 12px;
+      display: flex; align-items: flex-start; gap: 10px;
+      transition: border-color .2s;
+    }
+    .crit-item.pass  { border-color: rgba(0,255,136,.25); }
+    .crit-item.fail  { border-color: rgba(255,51,85,.15); }
+    .crit-item.warn  { border-color: rgba(255,140,0,.2); }
+
+    .crit-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
+    }
+    .pass .crit-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .fail .crit-dot { background: var(--red);   box-shadow: 0 0 8px var(--red); }
+    .warn .crit-dot { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
+
+    .crit-body { flex: 1; min-width: 0; }
+    .crit-name { font-size: .72rem; font-weight: 600; letter-spacing: .02em; margin-bottom: 2px; }
+    .pass .crit-name { color: var(--green); }
+    .fail .crit-name { color: var(--red); }
+    .warn .crit-name { color: var(--orange); }
+    .crit-val { font-size: .68rem; color: var(--muted); font-family: monospace; }
+    .crit-pts { font-family: 'Orbitron', sans-serif; font-size: .6rem; margin-top: 3px; }
+    .pass .crit-pts { color: var(--green); }
+    .fail .crit-pts { color: var(--red); }
+    .warn .crit-pts { color: var(--orange); }
+
+    /* ── Builder & Creator section ── */
+    .builder-section { background: var(--s3); border: 1px solid var(--border2); border-radius: 10px; padding: 16px 14px; margin-bottom: 18px; position: relative; overflow: hidden; }
+    .builder-section::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--yellow), transparent); opacity: .5; }
+    .builder-title { font-family: 'Orbitron', sans-serif; font-size: .65rem; color: var(--muted); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .builder-title span { color: var(--yellow); }
+    .builder-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .builder-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: var(--s2); border: 1px solid var(--border); border-radius: 8px; transition: border-color .2s; }
+    .builder-item.earned { border-color: rgba(255,204,0,.3); background: rgba(255,204,0,.04); }
+    .builder-item.locked { opacity: .5; }
+    .builder-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+    .earned .builder-dot { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .locked .builder-dot { background: var(--muted); }
+    .builder-body { flex: 1; }
+    .builder-name { font-size: .72rem; font-weight: 600; margin-bottom: 2px; }
+    .earned .builder-name { color: var(--yellow); }
+    .locked .builder-name { color: var(--muted); }
+    .builder-detail { font-size: .65rem; color: var(--muted); font-family: monospace; }
+    .builder-pts { font-family: 'Orbitron', sans-serif; font-size: .6rem; margin-top: 3px; color: var(--yellow); }
+    .locked .builder-pts { color: var(--muted); }
+
+    /* ── Sybil section ── */
+    .sybil-section { background: var(--s3); border: 1px solid var(--border); border-radius: 10px; padding: 16px 14px; margin-bottom: 18px; }
+    .sybil-title { font-family: 'Orbitron', sans-serif; font-size: .65rem; color: var(--muted); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .sybil-title span { color: var(--red); }
+
+    .sybil-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .sybil-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--s2); border: 1px solid var(--border); border-radius: 7px; }
+    .sybil-item.clean { border-color: rgba(0,255,136,.15); }
+    .sybil-item.flag  { border-color: rgba(255,51,85,.25); background: rgba(255,51,85,.04); }
+    .sybil-flag-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .clean .sybil-flag-dot { background: var(--green); }
+    .flag  .sybil-flag-dot { background: var(--red); box-shadow: 0 0 6px var(--red); }
+    .sybil-check-name { font-size: .66rem; color: var(--muted); line-height: 1.4; }
+    .flag .sybil-check-name { color: var(--red); }
+
+    /* Raw data row */
+    .raw-data { background: var(--s3); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 18px; }
+    .raw-title { font-family: 'Orbitron', sans-serif; font-size: .62rem; color: var(--muted); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+    .raw-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; }
+    .raw-box { text-align: center; padding: 10px 6px; background: var(--s2); border: 1px solid var(--border); border-radius: 8px; }
+    .raw-label { font-size: .55rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; display: block; margin-bottom: 4px; font-family: 'Orbitron', sans-serif; }
+    .raw-val { font-family: 'Orbitron', sans-serif; font-size: .88rem; font-weight: 700; color: var(--blue3); }
+
+    /* Disclaimer */
+    .disclaimer {
+      background: rgba(255,204,0,.04); border: 1px solid rgba(255,204,0,.15);
+      border-radius: 8px; padding: 12px 14px; margin-top: 14px;
+      font-size: .7rem; color: rgba(255,204,0,.7); line-height: 1.7;
+      display: flex; gap: 10px; align-items: flex-start;
+    }
+
+    /* TX badge */
+    .tx-badge { display: none; margin-top: 12px; background: rgba(0,82,255,.05); border: 1px solid rgba(0,82,255,.15); border-radius: 7px; padding: 9px 12px; font-size: .65rem; color: var(--blue3); word-break: break-all; line-height: 1.6; font-family: monospace; }
+    .tx-badge a { color: var(--blue3); text-decoration: underline; }
+
+    /* ── Owner ── */
+    .owner-section { background: var(--s2); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; animation: fadeUp .55s .4s cubic-bezier(.22,1,.36,1) both; }
+    .owner-row { display: flex; align-items: flex-start; gap: 12px; }
+    .owner-icon { width: 34px; height: 34px; flex-shrink: 0; background: rgba(0,82,255,.1); border: 1px solid rgba(0,82,255,.2); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: .9rem; }
+    .owner-text .ok { font-size: .55rem; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-family: 'Orbitron', sans-serif; }
+    .owner-text .ov { font-size: .68rem; color: var(--blue3); word-break: break-all; margin-top: 3px; font-family: monospace; }
+    .basescan-link { display: inline-block; margin-top: 6px; font-size: .62rem; color: var(--cyan); text-decoration: none; border: 1px solid rgba(0,212,255,.2); border-radius: 5px; padding: 3px 8px; transition: all .15s; font-family: 'Orbitron', sans-serif; font-size: .58rem; letter-spacing: .04em; }
+    .basescan-link:hover { background: rgba(0,212,255,.08); }
+
+    footer { text-align: center; margin-top: 40px; font-size: .6rem; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; font-family: 'Orbitron', sans-serif; animation: fadeUp .55s .5s cubic-bezier(.22,1,.36,1) both; }
+    footer span { color: var(--blue3); }
+
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.2); border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite; }
+
+    #toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(60px); background: var(--s3); color: var(--text); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 20px; font-size: .72rem; font-weight: 600; z-index: 999; opacity: 0; transition: transform .32s cubic-bezier(.22,1,.36,1), opacity .3s; white-space: nowrap; pointer-events: none; font-family: 'Orbitron', sans-serif; letter-spacing: .06em; }
+    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    #toast.error   { border-color: var(--red);   color: var(--red); }
+    #toast.success { border-color: var(--green);  color: var(--green); }
+
+    @keyframes fadeDown  { from{opacity:0;transform:translateY(-18px)} to{opacity:1;transform:none} }
+    @keyframes fadeUp    { from{opacity:0;transform:translateY(18px)}  to{opacity:1;transform:none} }
+    @keyframes popIn     { from{opacity:0;transform:scale(.93)}         to{opacity:1;transform:none} }
+    @keyframes spin      { to{transform:rotate(360deg)} }
+    @keyframes blink     { 0%,100%{opacity:1} 50%{opacity:.3} }
+    @keyframes logoPulse { 0%,100%{box-shadow:0 0 30px var(--glow-b),0 0 60px rgba(0,82,255,.1)} 50%{box-shadow:0 0 50px var(--glow-b),0 0 90px rgba(0,82,255,.2)} }
+    @keyframes orbPulse  { 0%,100%{transform:scale(1)} 50%{transform:scale(1.1)} }
+    @keyframes scanAnim  { 0%{width:0;margin-left:0} 50%{width:60%;margin-left:20%} 100%{width:0;margin-left:100%} }
+
+    @media(max-width:520px){
+      .criteria-grid { grid-template-columns: 1fr; }
+      .sybil-grid    { grid-template-columns: 1fr; }
+      .raw-grid      { grid-template-columns: repeat(2,1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="orb orb1"></div>
+<div class="orb orb2"></div>
+
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-row">
+      <div class="base-logo">B</div>
+    </div>
+    <h1><span class="blue">BASE</span> <span class="cyan">AIRDROP</span></h1>
+    <p class="tagline">Community Eligibility Checker · Sybil-Filtered · On-Chain Verified</p>
+    <div class="supply-row">
+      <div class="supply-pill">1,000,000,000 BASE Total Supply</div>
+      <div class="supply-pill green">300,000,000 BASE · 30% Community Airdrop</div>
+    </div>
+  </header>
+
+  <!-- Wallet -->
+  <div class="wallet-bar">
+    <div class="status-dot" id="dot"></div>
+    <div class="wallet-info">
+      <div class="wallet-label">Connected Wallet</div>
+      <div class="wallet-addr" id="walletAddr">Not connected</div>
+    </div>
+    <button id="connectBtn" onclick="connectWallet()">Connect Wallet</button>
+  </div>
+
+  <!-- Sign Panel -->
+  <div class="sign-panel" id="signPanel">
+    <div class="sign-title">// Prove Ownership · Sign Message</div>
+    <button id="signBtn" onclick="signOwnership()">Sign Message with My Wallet</button>
+    <div class="sig-box" id="sigBox">
+      <div class="sig-row"><span class="sig-key">MSG</span><span class="sig-val" id="sigMessage"></span></div>
+      <div class="sig-row"><span class="sig-key">WALLET</span><span class="sig-val" id="sigWallet"></span><button class="copy-btn" onclick="copyText('sigWallet')">Copy</button></div>
+      <div class="sig-row"><span class="sig-key">SIG</span><span class="sig-val hash" id="sigHash"></span><button class="copy-btn" onclick="copyText('sigHash')">Copy</button></div>
+      <a class="basescan-verify-link" id="bsVerifyLink" href="#" target="_blank" rel="noopener">🔍 Verify Signature on Basescan ↗</a>
+    </div>
+  </div>
+
+  <!-- Checker Card -->
+  <div class="card card-anim">
+    <div class="card-title"><div class="ct-icon">🔍</div> Check Wallet Eligibility</div>
+
+    <div class="addr-input-wrap">
+      <input type="text" id="addrInput" placeholder="Enter any Base wallet address (0x...)"/>
+      <button class="use-connected-btn" onclick="useConnected()" id="useConnBtn" style="display:none;">Use Mine</button>
+    </div>
+
+    <p style="font-size:.68rem;color:var(--muted);margin-bottom:16px;font-family:monospace;">
+      Live on-chain data via Basescan API · Arbitrum + zkSync + Optimism criteria · Heavy sybil detection
+    </p>
+
+    <button id="checkBtn" onclick="checkEligibility()">
+      <span id="checkBtnInner">⚡ CHECK ELIGIBILITY</span>
+    </button>
+
+    <!-- Loading -->
+    <div class="loading-panel" id="loadingPanel">
+      <div class="scan-text" id="scanText">SCANNING WALLET...</div>
+      <div class="scan-bar"><div class="scan-bar-fill"></div></div>
+      <div class="scan-steps">
+        <div class="scan-step" id="step1">[ ] Fetching transaction history...</div>
+        <div class="scan-step" id="step2">[ ] Analysing contract interactions...</div>
+        <div class="scan-step" id="step3">[ ] Checking bridge & DeFi activity...</div>
+        <div class="scan-step" id="step4">[ ] Calculating wallet age & activity months...</div>
+        <div class="scan-step" id="step5">[ ] Running sybil detection algorithms...</div>
+        <div class="scan-step" id="step6">[ ] Scanning builder & creator signals...</div>
+        <div class="scan-step" id="step7">[ ] Computing final score & allocation...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result Card -->
+  <div class="card" id="resultCard">
+
+    <!-- Verdict -->
+    <div class="verdict-banner" id="verdictBanner">
+      <div class="verdict-icon" id="verdictIcon">—</div>
+      <div class="verdict-info">
+        <div class="verdict-title" id="verdictTitle">—</div>
+        <div class="verdict-sub" id="verdictSub">—</div>
+      </div>
+    </div>
+
+    <!-- Allocation -->
+    <div class="alloc-box" id="allocBox">
+      <div class="alloc-label">Estimated Airdrop Allocation</div>
+      <div class="alloc-amount" id="allocAmount">0</div>
+      <div class="alloc-unit">BASE Tokens</div>
+      <div class="tier-badge" id="tierBadge">TIER —</div>
+    </div>
+
+    <!-- Score -->
+    <div class="score-row">
+      <div class="score-circle">
+        <div class="score-num" id="scoreNum">0</div>
+        <div class="score-max">/ 42 pts</div>
+      </div>
+      <div class="score-bar-wrap">
+        <div class="score-bar-label">Eligibility Score</div>
+        <div class="score-bar-track">
+          <div class="score-bar-fill" id="scoreBarFill" style="width:0%"></div>
+        </div>
+        <div class="score-tiers-label">
+          <span>0</span><span>T1:4</span><span>T2:7</span><span>T3:11</span><span>T4:15</span><span>T5:20</span><span>T6:26</span><span>T7:33</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Raw on-chain data -->
+    <div class="raw-data">
+      <div class="raw-title">// Raw On-Chain Data</div>
+      <div class="raw-grid">
+        <div class="raw-box"><span class="raw-label">Total TXs</span><span class="raw-val" id="rawTx">—</span></div>
+        <div class="raw-box"><span class="raw-label">Unique Contracts</span><span class="raw-val" id="rawContracts">—</span></div>
+        <div class="raw-box"><span class="raw-label">ETH Balance</span><span class="raw-val" id="rawBal">—</span></div>
+        <div class="raw-box"><span class="raw-label">Wallet Age</span><span class="raw-val" id="rawAge">—</span></div>
+        <div class="raw-box"><span class="raw-label">Active Months</span><span class="raw-val" id="rawMonths">—</span></div>
+        <div class="raw-box"><span class="raw-label">ETH Volume</span><span class="raw-val" id="rawVol">—</span></div>
+        <div class="raw-box"><span class="raw-label">NFTs Held</span><span class="raw-val" id="rawNft">—</span></div>
+        <div class="raw-box"><span class="raw-label">Token Types</span><span class="raw-val" id="rawTokens">—</span></div>
+      </div>
+    </div>
+
+    <!-- Criteria -->
+    <div class="criteria-title">// Eligibility Criteria Breakdown</div>
+    <div class="criteria-grid" id="criteriaGrid"></div>
+
+    <!-- Sybil -->
+    <div class="sybil-section">
+      <div class="sybil-title">// Sybil Detection — <span id="sybilFlagCount">0</span> flags found</div>
+      <div class="sybil-grid" id="sybilGrid"></div>
+    </div>
+
+    <!-- Builder & Creator -->
+    <div class="builder-section" id="builderSection">
+      <div class="builder-title">// Builder & Creator Bonus — <span id="builderPts">0</span> bonus pts</div>
+      <div class="builder-grid" id="builderGrid"></div>
+    </div>
+
+    <div class="disclaimer">
+      <span>⚠️</span>
+      <span>This is a <strong>community simulation tool</strong> based on publicly available on-chain data. It combines Arbitrum, zkSync and Optimism airdrop methodologies. No official airdrop has been announced by Base. Results are estimates only and subject to change based on final snapshot criteria.</span>
+    </div>
+
+    <div class="tx-badge" id="txBadge"></div>
+  </div>
+
+  <!-- Owner -->
+  <div class="owner-section">
+    <div class="owner-row">
+      <div class="owner-icon">🔐</div>
+      <div class="owner-text">
+        <div class="ok">// Contract Owner · Verified on Basescan</div>
+        <div class="ov">0x07b43A7546201720f888989C9c3472B228aae505</div>
+        <a class="basescan-link" href="https://basescan.org/address/0x07b43A7546201720f888989C9c3472B228aae505" target="_blank" rel="noopener">View on Basescan ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Built on <span>Base</span> · Powered by <span>Basescan API + Ethers.js v6</span><br/>
+    <span>BaseAirdrop Checker · Community Tool</span>
+  </footer>
+</div>
+<div id="toast"></div>
+
+<script>
+  // ── CONFIG ─────────────────────────────────────────────────────
+  const CONTRACT_ADDRESS  = "";  // ← paste after deploying AirdropLogger.sol
+  const OWNER_WALLET      = "0x07b43A7546201720f888989C9c3472B228aae505";
+  const BASE_CHAIN_ID     = "0x2105";
+
+  // Basescan API — free public key (rate limited but works for demo)
+  // Users can get their own at https://basescan.org/myapikey
+  const BASESCAN_API = "https://api.basescan.org/api";
+  const API_KEY      = "YourApiKeyToken"; // replace with real key for production
+
+  const ABI = [
+    "function logCheck(address wallet, uint256 score, uint256 allocation, bool eligible) external",
+    "function owner() view returns (address)"
+  ];
+
+  // Known Base bridge contract addresses (for bridge detection)
+  const BRIDGE_CONTRACTS = new Set([
+    "0x3154cf16ccdb4c6d922629664174b904d80f2c35", // Base Bridge
+    "0x49048044d57e1c92a77f79988d21fa8faf74e97f", // Base Portal
+    "0x4200000000000000000000000000000000000010", // L2 Standard Bridge
+    "0x4200000000000000000000000000000000000007", // L2 Cross Domain Messenger
+  ]);
+
+  // Known DEX/DeFi contracts on Base
+  const DEFI_CONTRACTS = new Set([
+    "0x2626664c2603336e57b271c5c0b26f421741e481", // Uniswap V3 Router
+    "0x198ef1ec325a96cc354c7266a038be8b5c558f67", // Aerodrome Router
+    "0xcf77a3ba9a5ca399b7c97c74d54e5b1bebe2438d", // Uniswap Universal Router
+    "0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24", // Uniswap V2 Router
+    "0xdef1c0ded9bec7f1a1670819833240f027b25eff", // 0x Exchange
+    "0x9c4ec768c28032803d09bb10230d6fd82b57bd65", // Compound
+    "0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca", // USDC (native)
+    "0x6cb442acf35158d5eda88fe602221b67b400be3e", // Moonwell
+    "0xfea7a6a0b346362bf88ad9e9a0226ae48ce68a94", // MorphoBlue
+  ]);
+
+  let provider, signer, contract;
+  let connectedAddr = null;
+
+  // ══════════════════════════════════════════════════
+  //  ELIGIBILITY ENGINE
+  // ══════════════════════════════════════════════════
+
+  // Tier thresholds — updated for builder bonus (max ~42 pts)
+  const TIERS = [
+    { min: 33, label: 'TIER 7 — OG BUILDER / POWER USER', amount: 25000 },
+    { min: 26, label: 'TIER 6 — VETERAN BUILDER',          amount: 10000 },
+    { min: 20, label: 'TIER 5 — ACTIVE CREATOR',           amount: 5000  },
+    { min: 15, label: 'TIER 4 — REGULAR USER',             amount: 2500  },
+    { min: 11, label: 'TIER 3 — EARLY ADOPTER',            amount: 1000  },
+    { min:  7, label: 'TIER 2 — CONTRIBUTOR',              amount: 500   },
+    { min:  4, label: 'TIER 1 — PARTICIPANT',              amount: 200   },
+    { min:  0, label: 'NOT ELIGIBLE',                       amount: 0     },
+  ];
+
+  function getTier(score) {
+    return TIERS.find(t => score >= t.min);
+  }
+
+  // ── Score transaction count (Arbitrum style) ──────
+  function scoreTxCount(count) {
+    if (count >= 500)  return { pts: 8, label: `${count} txs (500+)` };
+    if (count >= 250)  return { pts: 6, label: `${count} txs (250+)` };
+    if (count >= 100)  return { pts: 5, label: `${count} txs (100+)` };
+    if (count >= 25)   return { pts: 4, label: `${count} txs (25+)` };
+    if (count >= 10)   return { pts: 3, label: `${count} txs (10+)` };
+    if (count >= 5)    return { pts: 2, label: `${count} txs (5+)` };
+    if (count >= 1)    return { pts: 1, label: `${count} txs (1+)` };
+    return { pts: 0, label: '0 txs' };
+  }
+
+  // ── Score active months (zkSync style) ────────────
+  function scoreActiveMonths(months) {
+    if (months >= 12) return { pts: 4, label: `${months} active months` };
+    if (months >= 9)  return { pts: 3, label: `${months} active months` };
+    if (months >= 6)  return { pts: 2, label: `${months} active months` };
+    if (months >= 2)  return { pts: 1, label: `${months} active months` };
+    return { pts: 0, label: `${months} active month(s)` };
+  }
+
+  // ── Score unique contracts ────────────────────────
+  function scoreContracts(count) {
+    if (count >= 50)  return { pts: 4, label: `${count} unique contracts` };
+    if (count >= 25)  return { pts: 3, label: `${count} unique contracts` };
+    if (count >= 10)  return { pts: 2, label: `${count} unique contracts` };
+    if (count >= 3)   return { pts: 1, label: `${count} unique contracts` };
+    return { pts: 0, label: `${count} unique contracts` };
+  }
+
+  // ── Score ETH volume (Optimism style) ────────────
+  function scoreEthVolume(eth) {
+    if (eth >= 50)   return { pts: 5, label: `${eth.toFixed(3)} ETH volume` };
+    if (eth >= 10)   return { pts: 4, label: `${eth.toFixed(3)} ETH volume` };
+    if (eth >= 2)    return { pts: 3, label: `${eth.toFixed(3)} ETH volume` };
+    if (eth >= 0.5)  return { pts: 2, label: `${eth.toFixed(3)} ETH volume` };
+    if (eth >= 0.1)  return { pts: 1, label: `${eth.toFixed(3)} ETH volume` };
+    return { pts: 0, label: `${eth.toFixed(4)} ETH volume` };
+  }
+
+  // ── Score wallet age ──────────────────────────────
+  function scoreWalletAge(days) {
+    if (days >= 365) return { pts: 3, label: `${Math.floor(days/30)} months old` };
+    if (days >= 180) return { pts: 2, label: `${Math.floor(days/30)} months old` };
+    if (days >= 90)  return { pts: 1, label: `${Math.floor(days/30)} months old` };
+    return { pts: 0, label: `${Math.floor(days)} days old` };
+  }
+
+  // ── Builder & Creator scoring ─────────────────────
+  // Known NFT creation / launchpad contracts on Base
+  const NFT_CREATOR_CONTRACTS = new Set([
+    "0x00000000000000adc04c56bf30ac9d3c0aaf14dc", // Seaport 1.5 (OpenSea)
+    "0x0000000000000068f116a894984e2db1123eb395", // Seaport 1.6
+    "0x58807bad0b376efc12f5ad86aac70e78ed67deae", // Zora NFT Creator
+    "0x777777c338d93e2c7adf08d102d45ca7cc4ed021", // Zora Creator 1155
+    "0x04e2516a2c207e84a1839755675dfd8ef6302f0a", // Thirdweb NFT Drop
+    "0x5a0f42fa21e7a0ea91606785e80c86a5a2ab3e3d", // Manifold
+    "0xee6a57ec80ea46401049e92587e52f5ec1c24785", // Highlight
+    "0x000000000000b361194cfe6312ee3210d53c15aa", // Foundation
+  ]);
+
+  // Known token launch contracts (ERC-20 deployers/factories)
+  const TOKEN_FACTORY_CONTRACTS = new Set([
+    "0x420dd381b31aef6683db6b902084cb0ffece40da", // Clanker (viral token launcher)
+    "0x7c1f8a4a13d8f6937e748ab6bf7a95e1a4d0f44a", // Base token factory
+    "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad", // Uniswap V3 Positions (LP creation)
+    "0x33128a8fc17869897dce68ed026d694621f6fdfd", // Uniswap V3 Factory
+  ]);
+
+  // ENS / Basename registry
+  const BASENAME_CONTRACT = "0x03c4738ee98ae22c9a44c903d71b804eba9b58df";
+  const ENS_BASE_REGISTRAR = "0x4cce0af9d2f66c64b8685f4a2e1199b14c14de17";
+
+  // Farcaster contract on Base
+  const FARCASTER_CONTRACT = "0x00000000fc04b6a22c4b6b2b4da24c6b0f5b5e9";
+  const FARCASTER_ID_REGISTRY = "0x00000000fc6c5f01fc30151999387bb99a9f489b";
+
+  function scoreBuilder(data, txs) {
+    const scores = [];
+    let totalBuilderPts = 0;
+
+    // 1. Smart contract deployer
+    const deployCount = txs.filter(tx =>
+      (!tx.to || tx.to === '') && tx.from.toLowerCase() === data.addr
+    ).length;
+    if (deployCount >= 5) {
+      scores.push({ name: 'Prolific Deployer', detail: `${deployCount} contracts deployed`, pts: 5, earned: true });
+      totalBuilderPts += 5;
+    } else if (deployCount >= 2) {
+      scores.push({ name: 'Smart Contract Deployer', detail: `${deployCount} contracts deployed`, pts: 3, earned: true });
+      totalBuilderPts += 3;
+    } else if (deployCount === 1) {
+      scores.push({ name: 'Contract Deployer', detail: '1 contract deployed', pts: 2, earned: true });
+      totalBuilderPts += 2;
+    } else {
+      scores.push({ name: 'Contract Deployer', detail: 'No contracts deployed', pts: 0, earned: false });
+    }
+
+    // 2. NFT creator (interacted with NFT creation contracts)
+    const isNftCreator = txs.some(tx =>
+      tx.to && NFT_CREATOR_CONTRACTS.has(tx.to.toLowerCase()) &&
+      tx.from.toLowerCase() === data.addr &&
+      tx.input && tx.input.length > 10
+    );
+    // Also check if they have minted NFTs (outgoing NFT txs)
+    const nftsMinted = data.nftsMinted || 0;
+    if (isNftCreator || nftsMinted >= 3) {
+      scores.push({ name: 'NFT Creator / Minter', detail: isNftCreator ? 'NFT collection created' : `${nftsMinted} NFTs minted`, pts: 4, earned: true });
+      totalBuilderPts += 4;
+    } else {
+      scores.push({ name: 'NFT Creator / Minter', detail: 'No NFT creation detected', pts: 0, earned: false });
+    }
+
+    // 3. Token launcher (deployed ERC-20 or used launchpad)
+    const isTokenLauncher = txs.some(tx =>
+      tx.to && TOKEN_FACTORY_CONTRACTS.has(tx.to.toLowerCase()) &&
+      tx.from.toLowerCase() === data.addr
+    );
+    if (isTokenLauncher || deployCount >= 1) {
+      const pts = isTokenLauncher ? 4 : 2;
+      scores.push({ name: 'Token / Protocol Launcher', detail: isTokenLauncher ? 'Token launch detected' : 'Via contract deploy', pts, earned: true });
+      totalBuilderPts += pts;
+    } else {
+      scores.push({ name: 'Token / Protocol Launcher', detail: 'No token launch detected', pts: 0, earned: false });
+    }
+
+    // 4. Basename / ENS holder (on-chain identity)
+    const hasBasename = txs.some(tx =>
+      tx.to && (tx.to.toLowerCase() === BASENAME_CONTRACT || tx.to.toLowerCase() === ENS_BASE_REGISTRAR) &&
+      tx.from.toLowerCase() === data.addr
+    );
+    if (hasBasename) {
+      scores.push({ name: 'Basename / ENS Identity', detail: 'On-chain identity registered', pts: 3, earned: true });
+      totalBuilderPts += 3;
+    } else {
+      scores.push({ name: 'Basename / ENS Identity', detail: 'No Basename/ENS detected', pts: 0, earned: false });
+    }
+
+    // 5. Farcaster user (social identity on Base)
+    const hasFarcaster = txs.some(tx =>
+      tx.to && (tx.to.toLowerCase() === FARCASTER_CONTRACT || tx.to.toLowerCase() === FARCASTER_ID_REGISTRY)
+    );
+    if (hasFarcaster || data.uniqueTokenContracts >= 10) {
+      const pts = hasFarcaster ? 3 : 1;
+      scores.push({ name: 'Farcaster / Social Identity', detail: hasFarcaster ? 'Farcaster activity on Base' : 'Active social ecosystem user', pts, earned: true });
+      totalBuilderPts += pts;
+    } else {
+      scores.push({ name: 'Farcaster / Social Identity', detail: 'No Farcaster activity detected', pts: 0, earned: false });
+    }
+
+    // 6. Liquidity provider (LP tokens / pool creation)
+    const isLP = txs.some(tx =>
+      tx.to && tx.to.toLowerCase() === "0x33128a8fc17869897dce68ed026d694621f6fdfd" &&
+      tx.from.toLowerCase() === data.addr
+    ) || data.uniqueTokenContracts >= 5;
+    if (isLP && data.hasDeFi) {
+      scores.push({ name: 'Liquidity Provider', detail: 'LP / pool activity detected', pts: 3, earned: true });
+      totalBuilderPts += 3;
+    } else {
+      scores.push({ name: 'Liquidity Provider', detail: 'No LP activity detected', pts: 0, earned: false });
+    }
+
+    // 7. Multi-chain builder (bridged + deployed)
+    if (data.hasBridge && deployCount >= 1) {
+      scores.push({ name: 'Multi-Chain Builder', detail: 'Bridged + deployed on Base', pts: 3, earned: true });
+      totalBuilderPts += 3;
+    } else {
+      scores.push({ name: 'Multi-Chain Builder', detail: 'Bridge + deploy combo not found', pts: 0, earned: false });
+    }
+
+    // 8. OG Base builder (wallet age + contract activity)
+    if (data.walletAgeDays >= 365 && deployCount >= 1) {
+      scores.push({ name: 'OG Base Builder', detail: `Building on Base for ${Math.floor(data.walletAgeDays/30)} months`, pts: 5, earned: true });
+      totalBuilderPts += 5;
+    } else if (data.walletAgeDays >= 180 && deployCount >= 1) {
+      scores.push({ name: 'Early Base Builder', detail: `Active builder since early days`, pts: 3, earned: true });
+      totalBuilderPts += 3;
+    } else {
+      scores.push({ name: 'OG / Early Builder', detail: 'Not enough age + deploy history', pts: 0, earned: false });
+    }
+
+    return { scores, totalBuilderPts };
+  }
+
+  // ── Sybil checks ──────────────────────────────────
+  function runSybilChecks(data) {
+    const flags = [];
+    const checks = [];
+
+    // 1. Zero ETH balance
+    if (data.balanceEth < 0.0001) {
+      flags.push('zero_balance');
+      checks.push({ name: 'ETH Balance', detail: 'Zero ETH balance — sybil signal', flag: true });
+    } else {
+      checks.push({ name: 'ETH Balance', detail: `${data.balanceEth.toFixed(4)} ETH held`, flag: false });
+    }
+
+    // 2. Tx/contract ratio (bots interact with few contracts repeatedly)
+    const ratio = data.txCount > 0 ? data.uniqueContracts / data.txCount : 0;
+    if (data.txCount >= 20 && ratio < 0.05) {
+      flags.push('low_diversity');
+      checks.push({ name: 'Contract Diversity', detail: `Only ${(ratio*100).toFixed(1)}% diversity — bot pattern`, flag: true });
+    } else {
+      checks.push({ name: 'Contract Diversity', detail: `${(ratio*100).toFixed(1)}% tx/contract ratio`, flag: false });
+    }
+
+    // 3. Very new wallet with high tx count (farm pattern)
+    if (data.walletAgeDays < 60 && data.txCount > 50) {
+      flags.push('farm_pattern');
+      checks.push({ name: 'Farm Pattern', detail: `${data.txCount} txs in ${Math.floor(data.walletAgeDays)} days — farming signal`, flag: true });
+    } else {
+      checks.push({ name: 'Farm Pattern', detail: 'Activity timeline looks organic', flag: false });
+    }
+
+    // 4. Active months vs wallet age ratio
+    const monthRatio = data.walletAgeDays > 30 ? data.activeMonths / (data.walletAgeDays / 30) : 1;
+    if (data.txCount > 10 && data.activeMonths <= 1 && data.walletAgeDays > 60) {
+      flags.push('single_burst');
+      checks.push({ name: 'Activity Pattern', detail: 'All activity in 1 burst — sybil signal', flag: true });
+    } else {
+      checks.push({ name: 'Activity Pattern', detail: `${data.activeMonths} months of spread activity`, flag: false });
+    }
+
+    // 5. No DeFi interaction
+    if (!data.hasDeFi && data.txCount > 20) {
+      flags.push('no_defi');
+      checks.push({ name: 'DeFi Usage', detail: 'No DeFi detected — low organic signal', flag: true });
+    } else {
+      checks.push({ name: 'DeFi Usage', detail: data.hasDeFi ? 'DeFi activity detected ✓' : 'No DeFi (low tx count)', flag: false });
+    }
+
+    // 6. No bridge usage at all
+    if (!data.hasBridge && data.txCount > 30) {
+      flags.push('no_bridge');
+      checks.push({ name: 'Bridge Usage', detail: 'No bridge activity detected', flag: true });
+    } else {
+      checks.push({ name: 'Bridge Usage', detail: data.hasBridge ? 'Bridge usage confirmed ✓' : 'No bridge (acceptable)', flag: false });
+    }
+
+    // 7. Low ETH volume despite high tx count
+    if (data.txCount >= 50 && data.ethVolume < 0.05) {
+      flags.push('dust_volume');
+      checks.push({ name: 'Volume Quality', detail: `Only ${data.ethVolume.toFixed(4)} ETH for ${data.txCount} txs`, flag: true });
+    } else {
+      checks.push({ name: 'Volume Quality', detail: `ETH volume proportional to activity`, flag: false });
+    }
+
+    // 8. NFT activity check
+    if (data.txCount > 50 && data.nftCount === 0 && !data.hasDeFi) {
+      flags.push('no_nft_no_defi');
+      checks.push({ name: 'Ecosystem Depth', detail: 'No NFTs + no DeFi — narrow activity', flag: true });
+    } else {
+      checks.push({ name: 'Ecosystem Depth', detail: `${data.nftCount} NFTs, ecosystem participation`, flag: false });
+    }
+
+    return { flags, checks };
+  }
+
+  // ── Sybil penalty ─────────────────────────────────
+  function applyPenalty(amount, flagCount) {
+    if (flagCount >= 4) return { amount: 0, status: 'ineligible', note: 'Disqualified — too many sybil flags' };
+    if (flagCount >= 2) return { amount: Math.floor(amount * 0.4), status: 'reduced', note: `Reduced by 60% — ${flagCount} sybil flags detected` };
+    if (flagCount === 1) return { amount: Math.floor(amount * 0.7), status: 'reduced', note: `Reduced by 30% — 1 sybil flag detected` };
+    return { amount, status: 'eligible', note: 'Passed all sybil checks — full allocation' };
+  }
+
+  // ══════════════════════════════════════════════════
+  //  LIVE BASESCAN DATA FETCHING
+  // ══════════════════════════════════════════════════
+  async function fetchBasescan(module, action, params) {
+    const url = new URL(BASESCAN_API);
+    url.searchParams.set('module', module);
+    url.searchParams.set('action', action);
+    url.searchParams.set('apikey', API_KEY);
+    Object.entries(params).forEach(([k,v]) => url.searchParams.set(k, v));
+    const res  = await fetch(url.toString());
+    const json = await res.json();
+    return json;
+  }
+
+  async function getWalletData(address) {
+    const addr = address.toLowerCase();
+
+    // Fetch in parallel where possible
+    const [txResp, internalResp, tokenResp, nftResp, balResp] = await Promise.all([
+      fetchBasescan('account','txlist',        { address: addr, startblock:0, endblock:99999999, page:1, offset:10000, sort:'asc' }),
+      fetchBasescan('account','txlistinternal', { address: addr, startblock:0, endblock:99999999, page:1, offset:1000,  sort:'asc' }),
+      fetchBasescan('account','tokentx',        { address: addr, startblock:0, endblock:99999999, page:1, offset:1000,  sort:'asc' }),
+      fetchBasescan('account','tokennfttx',     { address: addr, startblock:0, endblock:99999999, page:1, offset:500,   sort:'asc' }),
+      fetchBasescan('account','balance',        { address: addr, tag:'latest' }),
+    ]);
+
+    // ── Process transactions ───────────────────────
+    const txs = (txResp.status === '1' && Array.isArray(txResp.result)) ? txResp.result : [];
+    const txCount = txs.length;
+
+    // Wallet age
+    let walletAgeDays = 0;
+    let firstTxTime   = null;
+    if (txs.length > 0) {
+      firstTxTime   = parseInt(txs[0].timeStamp);
+      walletAgeDays = (Date.now() / 1000 - firstTxTime) / 86400;
+    }
+
+    // Active months (unique year-month combinations)
+    const monthSet = new Set();
+    let   ethVolume = 0;
+    const contractSet = new Set();
+    let   hasBridge = false;
+    let   hasDeFi   = false;
+
+    for (const tx of txs) {
+      // Month tracking
+      const d = new Date(parseInt(tx.timeStamp) * 1000);
+      monthSet.add(`${d.getFullYear()}-${d.getMonth()}`);
+
+      // ETH volume (outgoing)
+      if (tx.from.toLowerCase() === addr) {
+        ethVolume += parseFloat(tx.value) / 1e18;
+      }
+
+      // Contract interactions
+      if (tx.to && tx.to !== '') {
+        const to = tx.to.toLowerCase();
+        if (tx.input && tx.input !== '0x') {
+          contractSet.add(to);
+        }
+        // Bridge detection
+        if (BRIDGE_CONTRACTS.has(to)) hasBridge = true;
+        // DeFi detection
+        if (DEFI_CONTRACTS.has(to))   hasDeFi   = true;
+      }
+    }
+
+    // Internal txs for additional bridge/DeFi signals
+    const internals = (internalResp.status === '1' && Array.isArray(internalResp.result)) ? internalResp.result : [];
+    for (const tx of internals) {
+      if (tx.from && BRIDGE_CONTRACTS.has(tx.from.toLowerCase())) hasBridge = true;
+      if (tx.to   && BRIDGE_CONTRACTS.has(tx.to.toLowerCase()))   hasBridge = true;
+    }
+
+    // Token transfers (DeFi signal)
+    const tokenTxs = (tokenResp.status === '1' && Array.isArray(tokenResp.result)) ? tokenResp.result : [];
+    const uniqueTokenContracts = new Set(tokenTxs.map(t => t.contractAddress)).size;
+    if (tokenTxs.length > 0) hasDeFi = true;
+
+    // NFTs
+    const nftTxs  = (nftResp.status === '1' && Array.isArray(nftResp.result)) ? nftResp.result : [];
+    const nftCount = new Set(nftTxs.map(n => n.contractAddress + '_' + n.tokenID)).size;
+
+    // NFTs minted (outgoing NFT transfers = mints)
+    const nftsMinted = nftTxs.filter(n => n.from === '0x0000000000000000000000000000000000000000').length;
+
+    // Balance
+    const balanceEth = balResp.status === '1' ? parseFloat(balResp.result) / 1e18 : 0;
+
+    return {
+      txCount,
+      walletAgeDays,
+      activeMonths:     monthSet.size,
+      ethVolume,
+      uniqueContracts:  contractSet.size,
+      hasBridge,
+      hasDeFi,
+      nftCount,
+      nftsMinted,
+      balanceEth,
+      uniqueTokenContracts,
+      firstTxTime,
+      addr,
+      rawTxs: txs,
+    };
+  }
+
+  // ══════════════════════════════════════════════════
+  //  MAIN CHECK
+  // ══════════════════════════════════════════════════
+  async function checkEligibility() {
+    const raw = document.getElementById('addrInput').value.trim();
+    if (!raw || raw.length < 42) { showToast('Enter a valid wallet address.', 'error'); return; }
+
+    let address;
+    try { address = ethers.getAddress(raw); } catch(_) { showToast('Invalid address format.', 'error'); return; }
+
+    // UI loading
+    document.getElementById('checkBtn').disabled = true;
+    document.getElementById('checkBtnInner').innerHTML = '<span class="spinner"></span> SCANNING...';
+    document.getElementById('loadingPanel').classList.add('visible');
+    document.getElementById('resultCard').style.display = 'none';
+
+    // Animate steps
+    const steps = ['step1','step2','step3','step4','step5','step6','step7'];
+    const stepDelay = [0, 700, 1300, 1900, 2500, 3100, 3600];
+    steps.forEach((id, i) => {
+      setTimeout(() => {
+        steps.forEach(s => document.getElementById(s).className = 'scan-step');
+        document.getElementById(id).className = 'scan-step active';
+        document.getElementById(id).textContent =
+          document.getElementById(id).textContent.replace('[ ]','[→]');
+      }, stepDelay[i]);
+    });
+
+    try {
+      // Wait minimum for UX then fetch
+      const [data] = await Promise.all([
+        getWalletData(address),
+        new Promise(r => setTimeout(r, 3800))
+      ]);
+
+      // Mark all steps done
+      steps.forEach(id => {
+        document.getElementById(id).className = 'scan-step done';
+        document.getElementById(id).textContent =
+          document.getElementById(id).textContent.replace('[→]','[✓]').replace('[ ]','[✓]');
+      });
+
+      await new Promise(r => setTimeout(r, 400));
+
+      // ── Compute score ────────────────────────────
+      const txScore       = scoreTxCount(data.txCount);
+      const monthScore    = scoreActiveMonths(data.activeMonths);
+      const contractScore = scoreContracts(data.uniqueContracts);
+      const volScore      = scoreEthVolume(data.ethVolume);
+      const ageScore      = scoreWalletAge(data.walletAgeDays);
+      const bridgeScore   = data.hasBridge ? (data.txCount >= 5 ? 3 : 2) : 0;
+      const defiScore     = data.hasDeFi   ? 2 : 0;
+      const nftScore      = data.nftCount > 5 ? 2 : data.nftCount > 0 ? 1 : 0;
+
+      // ── Builder & Creator score ──────────────────
+      const { scores: builderScores, totalBuilderPts } = scoreBuilder(data, data.rawTxs);
+
+      const baseScore  = txScore.pts + monthScore.pts + contractScore.pts +
+                         volScore.pts + ageScore.pts + bridgeScore + defiScore + nftScore;
+      const totalScore = baseScore + totalBuilderPts;
+
+      // ── Sybil detection ──────────────────────────
+      const { flags, checks } = runSybilChecks(data);
+
+      // ── Tier & allocation ────────────────────────
+      const tier     = getTier(totalScore);
+      const penalty  = applyPenalty(tier.amount, flags.length);
+      const status   = penalty.amount === 0 && totalScore < 4 ? 'ineligible' : penalty.status;
+
+      // ── Populate UI ──────────────────────────────
+
+      // Raw data
+      document.getElementById('rawTx').textContent       = data.txCount.toLocaleString();
+      document.getElementById('rawContracts').textContent = data.uniqueContracts;
+      document.getElementById('rawBal').textContent      = data.balanceEth.toFixed(4) + 'E';
+      document.getElementById('rawAge').textContent      = Math.floor(data.walletAgeDays) + 'd';
+      document.getElementById('rawMonths').textContent   = data.activeMonths;
+      document.getElementById('rawVol').textContent      = data.ethVolume.toFixed(2) + 'E';
+      document.getElementById('rawNft').textContent      = data.nftCount;
+      document.getElementById('rawTokens').textContent   = data.uniqueTokenContracts;
+
+      // Score bar
+      document.getElementById('scoreNum').textContent     = totalScore;
+      document.getElementById('scoreBarFill').style.width = Math.min(100, (totalScore/42)*100) + '%';
+
+      // Verdict
+      const vBanner = document.getElementById('verdictBanner');
+      vBanner.className = 'verdict-banner ' + status;
+      if (status === 'eligible') {
+        document.getElementById('verdictIcon').textContent  = '✅';
+        document.getElementById('verdictTitle').textContent = 'ELIGIBLE FOR AIRDROP';
+        document.getElementById('verdictSub').textContent   = penalty.note;
+      } else if (status === 'reduced') {
+        document.getElementById('verdictIcon').textContent  = '⚠️';
+        document.getElementById('verdictTitle').textContent = 'ELIGIBLE — REDUCED ALLOCATION';
+        document.getElementById('verdictSub').textContent   = penalty.note;
+      } else {
+        document.getElementById('verdictIcon').textContent  = '❌';
+        document.getElementById('verdictTitle').textContent = totalScore < 4 ? 'NOT ELIGIBLE — SCORE TOO LOW' : 'DISQUALIFIED — SYBIL DETECTED';
+        document.getElementById('verdictSub').textContent   = totalScore < 4
+          ? `Score ${totalScore}/32 — minimum 4 points required. Increase on-chain activity on Base.`
+          : penalty.note;
+      }
+
+      // Allocation
+      document.getElementById('allocAmount').textContent = penalty.amount.toLocaleString();
+      document.getElementById('allocAmount').style.color = status === 'eligible' ? 'var(--green)' : status === 'reduced' ? 'var(--orange)' : 'var(--red)';
+      document.getElementById('tierBadge').textContent   = tier.label;
+
+      // Criteria breakdown
+      const criteria = [
+        { name: 'Transaction Count',  value: txScore.label,       pts: txScore.pts,       max: 8, pass: txScore.pts > 0 },
+        { name: 'Active Months',      value: monthScore.label,     pts: monthScore.pts,    max: 4, pass: monthScore.pts > 0 },
+        { name: 'Contract Diversity', value: contractScore.label,  pts: contractScore.pts, max: 4, pass: contractScore.pts > 0 },
+        { name: 'ETH Volume',         value: volScore.label,       pts: volScore.pts,      max: 5, pass: volScore.pts > 0 },
+        { name: 'Wallet Age',         value: ageScore.label,       pts: ageScore.pts,      max: 3, pass: ageScore.pts > 0 },
+        { name: 'Bridge Usage',       value: data.hasBridge ? 'Bridge activity found' : 'No bridge detected', pts: bridgeScore, max: 3, pass: bridgeScore > 0 },
+        { name: 'DeFi Activity',      value: data.hasDeFi ? `${data.uniqueTokenContracts} DeFi protocols` : 'No DeFi detected', pts: defiScore, max: 2, pass: defiScore > 0 },
+        { name: 'NFT Activity',       value: `${data.nftCount} NFTs held`, pts: nftScore, max: 2, pass: nftScore > 0 },
+        { name: '🏗️ Builder Bonus',   value: `${builderScores.filter(b=>b.earned).length} of ${builderScores.length} signals found`, pts: totalBuilderPts, max: 10, pass: totalBuilderPts > 0 },
+      ];
+
+      document.getElementById('criteriaGrid').innerHTML = criteria.map(c => `
+        <div class="crit-item ${c.pass ? 'pass' : 'fail'}">
+          <div class="crit-dot"></div>
+          <div class="crit-body">
+            <div class="crit-name">${c.name}</div>
+            <div class="crit-val">${c.value}</div>
+            <div class="crit-pts">${c.pass ? '+' : ''}${c.pts} / ${c.max} pts</div>
+          </div>
+        </div>`).join('');
+
+      // Builder & Creator grid
+      document.getElementById('builderPts').textContent = `+${totalBuilderPts}`;
+      document.getElementById('builderGrid').innerHTML = builderScores.map(b => `
+        <div class="builder-item ${b.earned ? 'earned' : 'locked'}">
+          <div class="builder-dot"></div>
+          <div class="builder-body">
+            <div class="builder-name">${b.name}</div>
+            <div class="builder-detail">${b.detail}</div>
+            ${b.earned ? `<div class="builder-pts">+${b.pts} pts</div>` : `<div class="builder-pts">0 pts</div>`}
+          </div>
+        </div>`).join('');
+
+      // Sybil grid
+      document.getElementById('sybilFlagCount').textContent = flags.length;
+      document.getElementById('sybilFlagCount').style.color = flags.length > 0 ? 'var(--red)' : 'var(--green)';
+      document.getElementById('sybilGrid').innerHTML = checks.map(c => `
+        <div class="sybil-item ${c.flag ? 'flag' : 'clean'}">
+          <div class="sybil-flag-dot"></div>
+          <div class="sybil-check-name">${c.name}: ${c.detail}</div>
+        </div>`).join('');
+
+      document.getElementById('loadingPanel').classList.remove('visible');
+      document.getElementById('resultCard').style.display = 'block';
+      document.getElementById('resultCard').scrollIntoView({ behavior:'smooth', block:'nearest' });
+      showToast('Scan complete! ✓', 'success');
+
+      // On-chain log
+      if (contract && signer) {
+        try {
+          const tx = await contract.logCheck(
+            address,
+            totalScore,
+            penalty.amount,
+            status !== 'ineligible'
+          );
+          await tx.wait();
+          const badge = document.getElementById('txBadge');
+          badge.style.display = 'block';
+          badge.innerHTML = `✓ Check logged on Base · <a href="https://basescan.org/tx/${tx.hash}" target="_blank">Basescan ↗</a>`;
+        } catch(_) {}
+      }
+
+    } catch(err) {
+      document.getElementById('loadingPanel').classList.remove('visible');
+      showToast('Failed to fetch on-chain data. Check API key or try again.', 'error');
+      console.error(err);
+    }
+
+    document.getElementById('checkBtn').disabled = false;
+    document.getElementById('checkBtnInner').textContent = '⚡ CHECK ELIGIBILITY';
+  }
+
+  // ── Use connected wallet ───────────────────────────
+  function useConnected() {
+    if (connectedAddr) document.getElementById('addrInput').value = connectedAddr;
+  }
+
+  // ── Wallet ─────────────────────────────────────────
+  async function connectWallet() {
+    if (!window.ethereum) { showToast('Please install MetaMask!', 'error'); return; }
+    try {
+      document.getElementById('connectBtn').disabled    = true;
+      document.getElementById('connectBtn').textContent = 'CONNECTING...';
+      provider = new ethers.BrowserProvider(window.ethereum);
+      await provider.send("eth_requestAccounts", []);
+      try {
+        await provider.send("wallet_switchEthereumChain", [{chainId: BASE_CHAIN_ID}]);
+      } catch(e) {
+        if (e.code === 4902) await provider.send("wallet_addEthereumChain", [{
+          chainId: BASE_CHAIN_ID, chainName: "Base",
+          nativeCurrency: {name:"Ether",symbol:"ETH",decimals:18},
+          rpcUrls: ["https://mainnet.base.org"],
+          blockExplorerUrls: ["https://basescan.org"]
+        }]);
+      }
+      signer = await provider.getSigner();
+      connectedAddr = await signer.getAddress();
+      if (CONTRACT_ADDRESS) contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+      document.getElementById('dot').classList.add('on');
+      const el = document.getElementById('walletAddr');
+      el.textContent = connectedAddr.slice(0,8)+'...'+connectedAddr.slice(-6);
+      el.classList.add('connected');
+      document.getElementById('connectBtn').textContent = 'CONNECTED ✓';
+      document.getElementById('connectBtn').style.background = 'var(--green)';
+      document.getElementById('connectBtn').style.color      = '#000';
+      document.getElementById('signPanel').classList.add('visible');
+      document.getElementById('useConnBtn').style.display    = 'block';
+      showToast('Connected to Base! ✓', 'success');
+    } catch(e) {
+      document.getElementById('connectBtn').disabled    = false;
+      document.getElementById('connectBtn').textContent = 'Connect Wallet';
+      showToast(e.message || 'Connection failed', 'error');
+    }
+  }
+
+  async function signOwnership() {
+    if (!signer) { showToast('Connect wallet first.', 'error'); return; }
+    const btn = document.getElementById('signBtn');
+    btn.disabled = true; btn.textContent = 'SIGNING...';
+    try {
+      const addr      = await signer.getAddress();
+      const dappUrl   = window.location.href;
+      const message   = `Hello this is Base Airdrop Checker. ${dappUrl}`;
+      const signature = await signer.signMessage(message);
+      document.getElementById('sigMessage').textContent = message;
+      document.getElementById('sigWallet').textContent  = addr;
+      document.getElementById('sigHash').textContent    = signature;
+      document.getElementById('bsVerifyLink').href      = `https://basescan.org/address/${addr}`;
+      document.getElementById('sigBox').classList.add('visible');
+      showToast('Signed! ✓', 'success');
+      btn.textContent = '✅ SIGNED! SIGN AGAIN'; btn.disabled = false;
+    } catch(e) {
+      btn.textContent = 'Sign Message with My Wallet'; btn.disabled = false;
+      showToast(e.code === 4001 ? 'Rejected.' : (e.message || 'Sign failed'), 'error');
+    }
+  }
+
+  function copyText(id) {
+    navigator.clipboard.writeText(document.getElementById(id).textContent)
+      .then(() => showToast('Copied! ✓', 'success'))
+      .catch(() => showToast('Copy failed.', 'error'));
+  }
+
+  let toastTimer;
+  function showToast(msg, type = '') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className   = 'show '+(type==='error'?'error':type==='success'?'success':'');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = ''; }, 3500);
+  }
+
+  window.addEventListener('load', async () => {
+    if (window.ethereum) {
+      try {
+        const a = await window.ethereum.request({method:'eth_accounts'});
+        if (a.length > 0) connectWallet();
+      } catch(_) {}
+    }
+  });
+</script>
+</body>
+</html>
